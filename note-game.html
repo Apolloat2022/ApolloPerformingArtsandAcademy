@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Note-Naming Game | Apollo Performing Arts &amp; Academy</title>
+<meta name="description" content="Free note-naming game: read treble and bass clef notes on the staff. From Apollo Performing Arts & Academy.">
+<link rel="icon" href="favicon.ico" type="image/x-icon">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;700&family=Inter:wght@400;600;800&family=Noto+Music&display=swap">
+<style>
+  /* ES5 + flexbox only: must run on the studio's 2016 iPad (old Safari). */
+  :root{--ink:#0B0B0C;--ink2:#111113;--gold:#D4AF37;--text:#E8E6E1;--muted:#9A978F;--rule:#2A2A2E;
+        --staff:#A9B0C3;--treble:#52C7BE;--bass:#CF8DE2;--mc:#F2A154;--good:#5BC27A;--bad:#F2776B}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--ink);color:var(--text);font:16px/1.6 Inter,system-ui,sans-serif}
+  .wrap{max-width:640px;margin:0 auto;padding:40px 16px 80px}
+  a{color:var(--gold)}
+  .back{text-decoration:none;font-size:.9rem}
+  h1{font:700 2.6rem/1.1 "Cormorant Garamond",serif;margin:24px 0 8px}
+  .lead{color:var(--muted);margin:0 0 24px}
+  .game{background:var(--ink2);border:1px solid var(--rule);border-radius:14px;padding:18px}
+  .game > * + *{margin-top:14px}
+  .row{display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;margin:-3px}
+  .btn{font:600 1rem Inter,system-ui,sans-serif;color:var(--text);background:var(--ink);border:1.5px solid var(--rule);border-radius:8px;padding:8px 14px;margin:3px;cursor:pointer}
+  .btn[aria-pressed="true"]{background:var(--gold);color:var(--ink);border-color:var(--gold)}
+  .letters .btn{-webkit-flex:1 1 0;flex:1 1 0;min-width:0;padding:14px 0;font:800 1.35rem Inter,system-ui,sans-serif}
+  .letters .btn:hover{border-color:var(--gold)}
+  #staff{text-align:center}
+  #staff svg{width:100%;max-width:340px;height:auto}
+  .fb{min-height:1.6em;font-weight:600}
+  .fb.ok{color:var(--good)} .fb.no{color:var(--bad)}
+  .stats{-webkit-align-items:center;align-items:center;font-size:.95rem;color:var(--muted)}
+  .stats span{margin:3px 18px 3px 3px}
+  .stats b{color:var(--text)}
+  .sl{stroke:var(--staff);stroke-width:1}
+  .clef{fill:var(--text);font-family:"Noto Music","Apple Symbols","Segoe UI Symbol",serif}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <a class="back" href="piano.html">&larr; Piano lessons</a>
+  <h1>Note-Naming Game</h1>
+  <p class="lead">Name the note on the staff. Start with Treble: get 10 in a row, then try Bass. Tap Hint to see which landmark to count from.</p>
+  <div class="game">
+    <div class="row" role="group" aria-label="Clef">
+      <button class="btn" type="button" data-mode="treble" aria-pressed="true">Treble</button>
+      <button class="btn" type="button" data-mode="bass" aria-pressed="false">Bass</button>
+      <button class="btn" type="button" data-mode="grand" aria-pressed="false">Both</button>
+    </div>
+    <div id="staff"></div>
+    <div class="row letters" role="group" aria-label="Answer">
+      <button class="btn" type="button" data-ans="C">C</button><button class="btn" type="button" data-ans="D">D</button><button class="btn" type="button" data-ans="E">E</button><button class="btn" type="button" data-ans="F">F</button><button class="btn" type="button" data-ans="G">G</button><button class="btn" type="button" data-ans="A">A</button><button class="btn" type="button" data-ans="B">B</button>
+    </div>
+    <div class="fb" id="fb" aria-live="polite">Which note is this?</div>
+    <div class="row stats">
+      <span>Correct: <b id="ok">0</b> / <b id="n">0</b></span>
+      <span>Streak: <b id="st">0</b></span>
+      <span>Best: <b id="best">0</b></span>
+      <button class="btn" type="button" id="hint">Hint</button>
+    </div>
+  </div>
+</main>
+<script>
+(function(){
+  // Note index = octave*7 + letter position (C4 = 28). Same numbering as the Grand Staff Bridge Book.
+  var L = 'CDEFGAB';
+  var LM = {14:'Low C',21:'Bass C',24:'Bass F',28:'Middle C',32:'Treble G',35:'Treble C',42:'High C'};
+  var RANGE = {treble:[28,40], bass:[16,28], grand:[16,40]};
+  var STAFF = {t:{bot:30, top:38}, b:{bot:18, top:26}}; // bottom/top line: E4/F5, G2/A3
+  var mode = 'treble', cur = null, ok = 0, n = 0, st = 0, best = 0, tried = false, ac = null;
+  function $(id){ return document.getElementById(id); }
+  function nm(i){ return L.charAt(i % 7) + Math.floor(i / 7); }
+  try { best = +(localStorage.getItem('gsb-best') || 0); } catch(e) {}
+
+  function draw(idx){
+    var hasT = mode !== 'bass', hasB = mode !== 'treble';
+    var yT = 40, yB = mode === 'grand' ? 130 : 40, W = 220, x = 140;
+    var H = (hasB ? yB : yT) + 80;
+    var onT = mode === 'grand' ? idx >= 28 : hasT;
+    var s = onT ? STAFF.t : STAFF.b, y0 = onT ? yT : yB;
+    function Y(k){ return y0 + 40 - (k - s.bot) * 5; }
+    var out = '', i, k;
+    function line(x1, x2, y){ out += '<line class="sl" x1="' + x1 + '" x2="' + x2 + '" y1="' + y + '" y2="' + y + '"/>'; }
+    if (hasT) for (i = 0; i < 5; i++) line(6, W, yT + i * 10);
+    if (hasB) for (i = 0; i < 5; i++) line(6, W, yB + i * 10);
+    out += '<line class="sl" x1="6" x2="6" y1="' + (hasT ? yT : yB) + '" y2="' + ((hasB ? yB : yT) + 40) + '"/>';
+    if (hasT) out += '<text class="clef" x="11" y="' + (yT + 40) + '" font-size="44">𝄞</text>';
+    if (hasB) out += '<text class="clef" x="12" y="' + (yB + 40) + '" font-size="44">𝄢</text>';
+    for (k = s.bot - 2; k >= idx; k -= 2) line(x - 13, x + 13, Y(k));
+    for (k = s.top + 2; k <= idx; k += 2) line(x - 13, x + 13, Y(k));
+    var col = idx === 28 ? 'var(--mc)' : (onT ? 'var(--treble)' : 'var(--bass)');
+    out += '<ellipse cx="' + x + '" cy="' + Y(idx) + '" rx="7.2" ry="4.6" fill="none" stroke="' + col + '" stroke-width="2"/>';
+    $('staff').innerHTML = '<svg viewBox="0 0 ' + (W + 2) + ' ' + H + '" role="img" aria-label="' + mode + ' staff">' + out + '</svg>';
+  }
+
+  function tone(p){
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      var midi = 12 * (+p.charAt(1) + 1) + [0,2,4,5,7,9,11][L.indexOf(p.charAt(0))];
+      var t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'triangle'; o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.35, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 1.5);
+    } catch(e) {}
+  }
+
+  function stats(){ $('ok').innerHTML = ok; $('n').innerHTML = n; $('st').innerHTML = st; $('best').innerHTML = best; }
+  function say(cls, txt){ $('fb').className = 'fb' + (cls ? ' ' + cls : ''); $('fb').innerHTML = txt; }
+
+  function next(){
+    var a = RANGE[mode][0], b = RANGE[mode][1], i;
+    do { i = a + Math.floor(Math.random() * (b - a + 1)); } while (cur && i === cur.idx);
+    cur = {idx: i, p: nm(i)}; tried = false;
+    draw(i); say('', 'Which note is this?');
+  }
+
+  function each(sel, fn){ var els = document.querySelectorAll(sel); for (var i = 0; i < els.length; i++) fn(els[i]); }
+
+  each('[data-mode]', function(b){
+    b.addEventListener('click', function(){
+      mode = b.getAttribute('data-mode');
+      each('[data-mode]', function(x){ x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      cur = null; next();
+    });
+  });
+
+  each('[data-ans]', function(b){
+    b.addEventListener('click', function(){
+      if (!cur) return;
+      var ans = b.getAttribute('data-ans'), right = ans === cur.p.charAt(0);
+      if (!tried) {
+        n++;
+        if (right) { ok++; st++; if (st > best) { best = st; try { localStorage.setItem('gsb-best', best); } catch(e) {} } }
+        else st = 0;
+      }
+      tried = true;
+      stats();
+      if (right) {
+        say('ok', 'Yes: ' + cur.p + (LM[cur.idx] ? ' (' + LM[cur.idx] + ')' : ''));
+        tone(cur.p); var c = cur; cur = null;
+        setTimeout(function(){ cur = c; next(); }, 900);
+      } else say('no', 'Not ' + ans + '. Try again, or tap Hint.');
+    });
+  });
+
+  $('hint').addEventListener('click', function(){
+    if (!cur) return;
+    var near = 14, k;
+    for (k in LM) if (Math.abs(k - cur.idx) < Math.abs(near - cur.idx)) near = +k;
+    var d = cur.idx - near, m = Math.abs(d);
+    say('', d === 0 ? "It's a landmark: " + LM[near] + '.'
+      : 'Start at ' + LM[near] + ' and count ' + m + ' step' + (m > 1 ? 's' : '') + ' ' + (d > 0 ? 'up' : 'down') + '.');
+  });
+
+  stats(); next();
+})();
+</script>
+</body>
+</html>
